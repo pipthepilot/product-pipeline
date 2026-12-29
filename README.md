@@ -33,10 +33,11 @@ You release by merging the pull request on GitHub.
 - Approvals are recorded only from your own message, and are cancelled if the approved document changes.
 - App code can't be written with the file tools before the spec, design and backlog are approved.
 - Common commands for pushing to `main`, merging or deploying to production are blocked.
-- A turn that changed the app can't normally end while its checks fail.
+- A turn that changed the app can't normally end while its checks fail. These cover formatting, linting, complexity, unused and duplicated code, types and unit tests.
 
 **Enforced by GitHub**, once `main` is protected
-- Nothing reaches `main` unless this exact version was verified and you approved its preview.
+- Nothing reaches `main` unless this exact version was verified, its code was reviewed and you approved its preview.
+- The code checks, the user journeys and the speed limits must all pass.
 
 **Instructions only**
 - Everything else in `AGENTS.md`, such as building no extras.

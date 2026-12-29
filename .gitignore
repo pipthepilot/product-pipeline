@@ -5,6 +5,7 @@ build/
 coverage/
 test-results/
 playwright-report/
+.lighthouseci/
 .netlify/
 .env
 .env.*

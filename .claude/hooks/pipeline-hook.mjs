@@ -48,7 +48,7 @@ if (mode === 'prompt') {
   if (!fs.existsSync(pkg)) process.exit(0);
   const changed = execFileSync('git', ['status', '--porcelain', '--', 'app'], { cwd: root, encoding: 'utf8' }).trim();
   if (!changed) process.exit(0);
-  if (!JSON.parse(fs.readFileSync(pkg, 'utf8')).scripts?.check) block('app/package.json needs a "check" script that runs lint, type check and unit tests.');
+  if (!JSON.parse(fs.readFileSync(pkg, 'utf8')).scripts?.check) block('app/package.json needs a "check" script that runs the checks listed in process/defaults.md.');
   const r = spawnSync('npm', ['run', '--silent', 'check'], { cwd: path.join(root, 'app'), encoding: 'utf8' });
   if (r.status !== 0) block(`The app's checks are failing. Fix them, or if you've tried three times, commit your work to a branch and explain the problem to the owner.\n${`${r.stdout ?? ''}${r.stderr ?? ''}${r.error ?? ''}`.slice(-4000)}`);
 }

@@ -1,0 +1,8 @@
+{
+  "threshold": 3,
+  "minTokens": 60,
+  "reporters": ["console"],
+  "gitignore": true,
+  "format": ["typescript", "tsx", "javascript", "css"],
+  "ignore": ["**/node_modules/**", "**/.next/**", "**/*.test.*", "**/*.spec.*"]
+}

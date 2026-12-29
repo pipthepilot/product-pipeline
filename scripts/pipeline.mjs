@@ -13,6 +13,8 @@ export const GATES = {
   backlog: ['plan.md', 'backlog.md'],
   preview: ['verification.md'],
 };
+// Commands every app must provide, so that the checks can't be quietly left out.
+export const APP_COMMANDS = ['check', 'build', 'test:e2e', 'test:speed'];
 const APPROVALS = 'project/approvals.json';
 const TEMPLATES = ['objective', 'research', 'spec', 'design-brief', 'design', 'prototype-feedback',
   'plan', 'backlog', 'progress', 'verification', 'release', 'lessons'];
@@ -62,7 +64,7 @@ export function openPbis(root) {
 }
 const field = (t, name) => (t ?? '').match(new RegExp(`^${name}:[ \\t]*(.+?)[ \\t]*$`, 'mi'))?.[1] ?? '';
 const matchesApp = (root, f) => { const v = appVersion(root); return !!v && field(doc(root, f), 'App version') === v; };
-const verified = (root) => finished(root, 'verification.md') && field(doc(root, 'verification.md'), 'Verdict') === 'PASS' && matchesApp(root, 'verification.md');
+const verified = (root) => finished(root, 'verification.md') && field(doc(root, 'verification.md'), 'Verdict') === 'PASS' && field(doc(root, 'verification.md'), 'Code quality') === 'PASS' && matchesApp(root, 'verification.md');
 const released = (root) => finished(root, 'release.md') && field(doc(root, 'release.md'), 'Result') === 'LIVE' && matchesApp(root, 'release.md');
 
 const STEPS = [
@@ -108,10 +110,19 @@ export function approve(root, gate) {
 
 export const mayBuild = (root) => ['spec', 'design', 'backlog'].filter((g) => gateState(root, g) !== 'approved');
 
+export function missingCommands(root) {
+  const t = read(root, 'app/package.json');
+  if (!t) return APP_COMMANDS;
+  const scripts = JSON.parse(t).scripts ?? {};
+  return APP_COMMANDS.filter((c) => !scripts[c]);
+}
+
 // Used by GitHub. With release=true it also needs a passed verification and an approved preview.
 export function check(root, release = false) {
   if (!appFiles(root).length) return [];
   const problems = mayBuild(root).map((g) => `The app has code, but the ${g} ${gateState(root, g) === 'changed' ? 'has changed since it was approved' : 'has not been approved'}.`);
+  const missing = missingCommands(root);
+  if (missing.length) problems.push(`app/package.json is missing these commands: ${missing.join(', ')}.`);
   if (release) {
     if (openPbis(root).length) problems.push(`Unfinished PBIs: ${openPbis(root).join(', ')}.`);
     if (!verified(root)) problems.push('This version of the app has not passed verification.');
