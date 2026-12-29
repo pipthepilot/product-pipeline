@@ -1,0 +1,15 @@
+name: New request
+description: Something you'd like added, changed or fixed
+labels: [request]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What would you like?
+      description: Rough notes are fine.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What problem does it solve?

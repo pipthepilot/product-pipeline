@@ -1,0 +1,35 @@
+name: checks
+on:
+  pull_request:
+  push:
+    branches: [dev]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the pipeline itself
+        run: node --test tests/*.test.mjs
+      - name: Check approvals
+        env:
+          TARGET: ${{ github.base_ref }}
+        run: |
+          if [ "$TARGET" = "main" ]; then
+            node scripts/pipeline.mjs check --release
+          else
+            node scripts/pipeline.mjs check
+          fi
+      - name: Check the app
+        run: |
+          if [ ! -f app/package.json ]; then echo "No app yet."; exit 0; fi
+          cd app
+          npm ci
+          npm run check
+          npm run build
+          npx playwright install --with-deps chromium
+          npm run test:e2e
