@@ -21,6 +21,7 @@ function repo() {
   const now = () => cli('status').out.match(/Now: (.*?)\./)?.[1];
   return { root, cli, write, say, edit, bash, now, hook };
 }
+const PKG = JSON.stringify({ scripts: { check: 'x', build: 'x', 'test:e2e': 'x', 'test:speed': 'x' } });
 const fill = (r, ...names) => names.forEach((n) => r.write(`project/${n}.md`, `# ${n}\nreal content\n`));
 function toBuild(r) {
   r.cli('start', 'Demo');
@@ -42,12 +43,12 @@ test('a project runs from objective to live, stopping at each approval', () => {
   fill(r, 'plan'); assert.equal(r.now(), 'Backlog');
   r.write('project/backlog.md', '### PBI-001 One\n### PBI-002 Two\n'); assert.equal(r.edit('app/a.ts'), 2);
   r.say('approve backlog'); assert.equal(r.now(), 'Build'); assert.equal(r.edit('app/a.ts'), 0);
-  r.write('app/a.ts', '1'); r.write('project/progress.md', '- [x] PBI-001 One\n');
+  r.write('app/a.ts', '1'); r.write('app/package.json', PKG); r.write('project/progress.md', '- [x] PBI-001 One\n');
   assert.match(r.cli('status').out, /Still to build: PBI-002/);
   r.write('project/progress.md', '- [x] PBI-001 One\n- [x] PBI-002 Two\n'); assert.equal(r.now(), 'Verify');
   const v = r.cli('app-version').out.trim();
   r.write('project/verification.md', `App version: ${v}\nVerdict: FAIL\n`); assert.equal(r.now(), 'Verify');
-  r.write('project/verification.md', `App version: ${v}\nVerdict: PASS\n`); assert.match(r.cli('status').out, /approve preview/);
+  r.write('project/verification.md', `App version: ${v}\nVerdict: PASS\nCode quality: PASS\n`); assert.match(r.cli('status').out, /approve preview/);
   assert.equal(r.cli('check').code, 0); assert.equal(r.cli('check', '--release').code, 1);
   r.say('approve preview'); assert.equal(r.now(), 'Release'); assert.equal(r.cli('check', '--release').code, 0);
   r.write('project/release.md', `App version: ${v}\nResult: LIVE\n`); assert.equal(r.now(), 'Live');
@@ -69,14 +70,14 @@ test('only an explicit approval counts, and only at the right time', () => {
 });
 
 test('changing an approved document cancels its approval', () => {
-  const r = repo(); toBuild(r); r.write('app/a.ts', '1'); assert.equal(r.cli('check').code, 0);
+  const r = repo(); toBuild(r); r.write('app/package.json', PKG); r.write('app/a.ts', '1'); assert.equal(r.cli('check').code, 0);
   r.write('project/spec.md', 'different'); assert.equal(r.now(), 'Spec');
   assert.match(r.cli('status').out, /has changed/); assert.equal(r.cli('check').code, 1); assert.equal(r.edit('app/a.ts'), 2);
 });
 
 test('changing the app after verification or preview cancels both', () => {
-  const r = repo(); toBuild(r); r.write('app/a.ts', '1'); r.write('project/progress.md', '- [x] PBI-001\n- [x] PBI-002\n');
-  r.write('project/verification.md', `App version: ${r.cli('app-version').out.trim()}\nVerdict: PASS\n`); r.say('approve preview');
+  const r = repo(); toBuild(r); r.write('app/package.json', PKG); r.write('app/a.ts', '1'); r.write('project/progress.md', '- [x] PBI-001\n- [x] PBI-002\n');
+  r.write('project/verification.md', `App version: ${r.cli('app-version').out.trim()}\nVerdict: PASS\nCode quality: PASS\n`); r.say('approve preview');
   assert.equal(r.cli('check', '--release').code, 0);
   r.write('app/node_modules/x.js', 'ignored'); assert.equal(r.cli('check', '--release').code, 0);
   r.write('app/a.ts', '2'); assert.equal(r.now(), 'Verify'); assert.equal(r.cli('check', '--release').code, 1);
@@ -104,4 +105,18 @@ test('a turn cannot end while the app checks fail', () => {
   r.write('app/package.json', '{"scripts":{}}'); assert.equal(r.hook('stop', {}).code, 2);
   r.write('app/package.json', '{"scripts":{"check":"echo broken && exit 1"}}'); const s = r.hook('stop', {}); assert.equal(s.code, 2); assert.match(s.out, /broken/);
   r.write('app/package.json', '{"scripts":{"check":"exit 0"}}'); assert.equal(r.hook('stop', {}).code, 0);
+});
+
+test('good behaviour with poor code does not pass verification', () => {
+  const r = repo(); toBuild(r); r.write('app/package.json', PKG); r.write('project/progress.md', '- [x] PBI-001\n- [x] PBI-002\n');
+  const v = r.cli('app-version').out.trim();
+  for (const q of ['', 'Code quality: FAIL\n']) { r.write('project/verification.md', `App version: ${v}\nVerdict: PASS\n${q}`); assert.equal(r.now(), 'Verify'); }
+  r.write('project/verification.md', `App version: ${v}\nVerdict: PASS\nCode quality: PASS\n`); assert.equal(r.now(), 'Preview');
+});
+
+test('an app cannot leave out a required check', () => {
+  const r = repo(); toBuild(r); r.write('app/a.ts', '1'); assert.match(r.cli('check').out, /missing these commands: check, build, test:e2e, test:speed/);
+  r.write('app/package.json', JSON.stringify({ scripts: { check: 'x', build: 'x', 'test:e2e': 'x' } }));
+  const c = r.cli('check'); assert.equal(c.code, 1); assert.match(c.out, /missing these commands: test:speed/);
+  r.write('app/package.json', PKG); assert.equal(r.cli('check').code, 0);
 });
