@@ -22,12 +22,18 @@ function repo() {
   return { root, cli, write, say, edit, bash, now, hook };
 }
 const PKG = JSON.stringify({ scripts: { check: 'x', build: 'x', 'test:e2e': 'x', 'test:speed': 'x' } });
-const fill = (r, ...names) => names.forEach((n) => r.write(`project/${n}.md`, `# ${n}\nreal content\n`));
+const fill = (r, ...names) => names.forEach((n) => r.write(`project/${n}.md`, `# ${n}\nreal content\n${n === 'spec' ? '### R1 First\n### R2 Second\n' : ''}`));
+const pbi = (n, req) => `### PBI-00${n} Thing\nRequirement: ${req}\n`;
+const BACKLOG = pbi(1, 'R1') + pbi(2, 'R2');
+function design(r) {
+  fill(r, 'design-brief', 'design', 'prototype-feedback'); r.write('prototype/index.html', 'v1');
+  r.write('project/prototype-check.md', `Prototype version: ${r.cli('prototype-version').out.trim()}\nVerdict: PASS\n`);
+}
 function toBuild(r) {
   r.cli('start', 'Demo');
   fill(r, 'objective', 'research', 'spec'); r.say('approve spec');
-  fill(r, 'design-brief', 'design', 'prototype-feedback'); r.say('approve design');
-  fill(r, 'plan'); r.write('project/backlog.md', '# Epic: A\n## Feature: B\n### PBI-001 One\n### PBI-002 Two\n'); r.say('approve backlog');
+  design(r); r.say('approve design');
+  fill(r, 'plan'); r.write('project/backlog.md', BACKLOG);
 }
 
 test('a project runs from objective to live, stopping at each approval', () => {
@@ -39,10 +45,9 @@ test('a project runs from objective to live, stopping at each approval', () => {
   fill(r, 'research'); assert.equal(r.now(), 'Spec');
   fill(r, 'spec'); assert.match(r.cli('status').out, /type: approve spec/);
   assert.match(r.say('approve spec').out, /Approved: spec/); assert.equal(r.now(), 'Design');
-  fill(r, 'design-brief', 'design', 'prototype-feedback'); r.say('Approve design.'); assert.equal(r.now(), 'Plan');
+  assert.equal(r.edit('app/a.ts'), 2); design(r); r.say('Approve design.'); assert.equal(r.now(), 'Plan');
   fill(r, 'plan'); assert.equal(r.now(), 'Backlog');
-  r.write('project/backlog.md', '### PBI-001 One\n### PBI-002 Two\n'); assert.equal(r.edit('app/a.ts'), 2);
-  r.say('approve backlog'); assert.equal(r.now(), 'Build'); assert.equal(r.edit('app/a.ts'), 0);
+  r.write('project/backlog.md', BACKLOG); assert.equal(r.now(), 'Build'); assert.equal(r.edit('app/a.ts'), 0);
   r.write('app/a.ts', '1'); r.write('app/package.json', PKG); r.write('project/progress.md', '- [x] PBI-001 One\n');
   assert.match(r.cli('status').out, /Still to build: PBI-002/);
   r.write('project/progress.md', '- [x] PBI-001 One\n- [x] PBI-002 Two\n'); assert.equal(r.now(), 'Verify');
@@ -52,10 +57,8 @@ test('a project runs from objective to live, stopping at each approval', () => {
   assert.equal(r.cli('check').code, 0); assert.equal(r.cli('check', '--release').code, 1);
   r.say('approve preview'); assert.equal(r.now(), 'Release'); assert.equal(r.cli('check', '--release').code, 0);
   r.write('project/release.md', `App version: ${v}\nResult: LIVE\n`); assert.equal(r.now(), 'Live');
-  // a small request goes back to Backlog and Preview only
-  r.write('project/backlog.md', '### PBI-001 One\n### PBI-002 Two\n### PBI-003 Three\n');
-  assert.equal(r.now(), 'Backlog'); assert.equal(r.edit('app/a.ts'), 2);
-  r.say('approve backlog'); assert.equal(r.now(), 'Build');
+  // work the spec already covers needs approval only at Preview
+  r.write('project/backlog.md', BACKLOG + pbi(3, 'R1')); assert.equal(r.now(), 'Build');
   r.write('app/a.ts', '2'); r.write('project/progress.md', '- [x] PBI-001\n- [x] PBI-002\n- [x] PBI-003\n');
   assert.equal(r.now(), 'Verify'); assert.equal(r.cli('check', '--release').code, 1);
 });
@@ -85,7 +88,7 @@ test('changing the app after verification or preview cancels both', () => {
 
 test('unfinished templates never count as done', () => {
   const r = repo(); r.cli('start', 'Demo');
-  for (const f of ['objective', 'research', 'spec', 'design-brief', 'design', 'prototype-feedback', 'plan', 'backlog', 'verification', 'release'])
+  for (const f of ['objective', 'research', 'spec', 'design-brief', 'design', 'prototype-feedback', 'prototype-check', 'plan', 'backlog', 'verification', 'release'])
     assert.match(fs.readFileSync(path.join(r.root, `project/${f}.md`), 'utf8'), /TODO:/, f);
   assert.equal(r.cli('start', 'Again').code, 1);
 });
@@ -119,4 +122,41 @@ test('an app cannot leave out a required check', () => {
   r.write('app/package.json', JSON.stringify({ scripts: { check: 'x', build: 'x', 'test:e2e': 'x' } }));
   const c = r.cli('check'); assert.equal(c.code, 1); assert.match(c.out, /missing these commands: test:speed/);
   r.write('app/package.json', PKG); assert.equal(r.cli('check').code, 0);
+});
+
+test('emoji and full stops are fine in an approval, questions are not', () => {
+  for (const [p, ok] of [['approve spec 🙂', true], ['Approve spec! 👍🏽', true], ['approve spec?', false], ['approve spec later', false], ['approve spec 2', false]]) {
+    const r = repo(); r.cli('start', 'Demo'); fill(r, 'objective', 'research', 'spec'); r.say(p);
+    assert.equal(r.now(), ok ? 'Design' : 'Spec', p);
+  }
+});
+
+test('an unchecked prototype cannot be approved or left for the owner', () => {
+  const r = repo(); r.cli('start', 'Demo'); fill(r, 'objective', 'research', 'spec'); r.say('approve spec');
+  assert.equal(r.hook('stop', {}).code, 0); // free to ask about the brief
+  design(r); assert.equal(r.hook('stop', {}).code, 0);
+  r.write('prototype/index.html', 'v2'); assert.equal(r.hook('stop', {}).code, 2);
+  assert.match(r.say('approve design').out, /NOT recorded/);
+  const v = r.cli('prototype-version').out.trim();
+  r.write('project/prototype-check.md', `Prototype version: ${v}\nVerdict: FAIL\n`); assert.equal(r.hook('stop', {}).code, 2);
+  r.write('project/prototype-check.md', `Prototype version: ${v}\nVerdict: PASS\n`); assert.equal(r.hook('stop', {}).code, 0);
+  assert.match(r.say('approve design').out, /Approved/);
+});
+
+test('autopilot keeps going between approvals, and stops for the owner', () => {
+  const r = repo(); r.cli('start', 'Demo'); fill(r, 'objective', 'research', 'spec'); r.cli('run');
+  assert.equal(r.hook('stop', {}).code, 0); // waiting for an approval
+  r.say('approve spec'); design(r); r.say('approve design');
+  assert.equal(r.hook('stop', {}).code, 0); // the owner spoke, so autopilot is off
+  r.cli('run'); assert.equal(r.hook('stop', {}).code, 2);
+  r.cli('blocked', 'Which bank account?'); assert.equal(r.hook('stop', {}).code, 0);
+  fill(r, 'plan'); assert.equal(r.hook('stop', {}).code, 2); // it moved on, so the old reason no longer counts
+  r.write('project/backlog.md', BACKLOG); assert.match(r.hook('stop', {}).out, /Build/);
+  r.say('how is it going?'); assert.equal(r.hook('stop', {}).code, 0);
+});
+
+test('the backlog must match the approved spec', () => {
+  const r = repo(); toBuild(r); assert.equal(r.now(), 'Build');
+  r.write('project/backlog.md', pbi(1, 'R1')); assert.match(r.cli('status').out, /no PBI covers R2/);
+  r.write('project/backlog.md', BACKLOG + pbi(3, 'R9')); assert.match(r.cli('status').out, /PBI-003 doesn't come from/);
 });

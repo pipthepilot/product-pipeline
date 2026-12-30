@@ -1,6 +1,7 @@
 ---
 name: reviewer
 description: Independently tests the app against the approved spec and design. Use in Verify, never for work it built.
+model: opus
 tools: Read, Glob, Grep, Bash
 ---
 

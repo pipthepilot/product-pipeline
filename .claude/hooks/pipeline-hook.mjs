@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { approve, mayBuild, render } from '../../scripts/pipeline.mjs';
+import { approve, mayBuild, pause, render, unfinished } from '../../scripts/pipeline.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const input = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
@@ -15,7 +15,9 @@ const block = (why) => { console.error(why); process.exit(2); };
 
 const mode = process.argv[2];
 if (mode === 'prompt') {
-  const m = (input.prompt ?? '').trim().match(/^approve (spec|design|backlog|preview)[.!]?$/i);
+  pause(root); // the owner is talking, so autopilot waits until /pipeline-next turns it on again
+  // Emoji and a full stop are fine. A question mark or any other words are not an approval.
+  const m = (input.prompt ?? '').trim().match(/^approve (spec|design|preview)[\s.!\p{Extended_Pictographic}\p{Emoji_Modifier}\u{FE0F}\u{200D}]*$/iu);
   if (m) {
     try { console.log(`[pipeline] ${approve(root, m[1].toLowerCase())} Commit project/approvals.json, then carry on with /pipeline-next.`); }
     catch (e) { console.log(`[pipeline] Approval NOT recorded. ${e.message} Tell the owner why.`); }
@@ -44,6 +46,8 @@ if (mode === 'prompt') {
     }
   }
 } else if (mode === 'stop') {
+  const why = unfinished(root);
+  if (why) block(`${why}\nIf you need the owner, or have failed three times, run: node scripts/pipeline.mjs blocked "<what you need, in plain language>"`);
   const pkg = path.join(root, 'app/package.json');
   if (!fs.existsSync(pkg)) process.exit(0);
   const changed = execFileSync('git', ['status', '--porcelain', '--', 'app'], { cwd: root, encoding: 'utf8' }).trim();

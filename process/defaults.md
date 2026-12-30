@@ -38,6 +38,6 @@ Copy the settings from `process/quality/` into `app/`, including the hidden file
 
 Packages: `eslint @eslint/js typescript-eslint eslint-config-next prettier knip jscpd @lhci/cli vitest`.
 
-In `lighthouserc.json`, list the pages named in the plan and set its speed targets. The limits may be tightened. Loosening one, or switching a rule off, needs a reason in `plan.md`, which the owner then approves again with the backlog. For another stack, use equivalent tools behind the same command names.
+In `lighthouserc.json`, list the pages named in the plan and set its speed targets. The limits may be tightened. Loosening one, or switching a rule off, needs a reason in `plan.md`, which the code reviewer checks and the owner is told about at Preview. For another stack, use equivalent tools behind the same command names.
 
 Confirm current versions, prices and free-tier limits during Plan.
