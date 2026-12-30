@@ -1,6 +1,7 @@
 ---
 name: designer
 description: Designs flows, visual directions and the prototype. Use in the Design stage.
+model: opus
 tools: Read, Glob, Grep, Write, Edit, Bash, WebFetch
 ---
 

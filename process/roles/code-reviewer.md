@@ -9,7 +9,7 @@ You didn't write this code. The owner can't read it, so you judge its quality on
 - Layers, options or abstractions that nothing needs yet
 - Packages that a few lines would replace, or that are abandoned
 - Errors hidden or ignored
-- Checks silenced, or limits looser than `process/quality/` without an approved reason in `plan.md`
+- Checks silenced, or limits looser than `process/quality/` without a good reason in `plan.md`
 
 **Suggestions:** everything else. Naming and personal taste belong here at most, and never fail the review.
 

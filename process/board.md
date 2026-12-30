@@ -8,7 +8,7 @@ The files in `project/` say what the product should be. The board shows the stat
 |---|---|---|
 | Inbox | New request, in the owner's words | Owner |
 | Shaping | An agent is drafting the PBI and checking its effect on the spec and design | Agent |
-| Ready | Approved for building | Agent, only after `approve backlog` |
+| Ready | Covered by the approved spec | Agent, once the PBI traces to the approved spec |
 | Building | Being built | Agent |
 | Review | Built, waiting for Verify or Preview | Agent |
 | Done | Live | Agent, after release |

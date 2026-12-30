@@ -2,7 +2,7 @@
 
 A reusable way to take a product from an objective to a tested release with AI agents. You approve the decisions; the agents do the work in between.
 
-Objective → Research → Spec ✋ → Design ✋ → Plan → Backlog ✋ → Build → Verify → Preview ✋ → Release
+Objective → Research → Spec ✋ → Design ✋ → Plan → Backlog → Build → Verify → Preview ✋ → Release
 
 ## Start a project
 
@@ -20,10 +20,10 @@ You need Git, Node 20 or later, the [GitHub CLI](https://cli.github.com) and Cla
 | Type this | To |
 |---|---|
 | `/pipeline-start <objective>` | Begin a new product |
-| `/pipeline-next` | Carry on until your next decision |
+| `/pipeline-next` | Carry on, without stopping, until your next decision |
 | `/pipeline-status` | See where things are |
 | `/pipeline-request <idea or bug>` | Add new work |
-| `approve spec`, `approve design`, `approve backlog`, `approve preview` | Approve. Send it as a message on its own |
+| `approve spec`, `approve design`, `approve preview` | Approve. Send it as a message on its own |
 
 You release by merging the pull request on GitHub.
 
@@ -31,7 +31,10 @@ You release by merging the pull request on GitHub.
 
 **Enforced in Claude Code**
 - Approvals are recorded only from your own message, and are cancelled if the approved document changes.
-- App code can't be written with the file tools before the spec, design and backlog are approved.
+- App code can't be written with the file tools before the spec and design are approved.
+- Work carries on between approvals. A turn can't normally end until the next approval, or until the agent says what it needs from you.
+- A prototype can't be approved, or a turn that changed it end, until that exact version has a recorded pass from an independent check.
+- Every PBI must come from the approved spec, and every requirement must have a PBI.
 - Common commands for pushing to `main`, merging or deploying to production are blocked.
 - A turn that changed the app can't normally end while its checks fail. These cover formatting, linting, complexity, unused and duplicated code, types and unit tests.
 
@@ -40,7 +43,7 @@ You release by merging the pull request on GitHub.
 - The code checks, the user journeys and the speed limits must all pass.
 
 **Instructions only**
-- Everything else in `AGENTS.md`, such as building no extras.
+- Everything else in `AGENTS.md`, such as building no extras, and using a separate agent for the checks. The pipeline can see that a check was recorded, not who did it.
 
 The command blocks catch mistakes, not a determined attempt to get round them. Protecting `main` is the real safeguard, so don't skip step 4.
 

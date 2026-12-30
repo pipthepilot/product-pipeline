@@ -10,14 +10,13 @@ import { fileURLToPath } from 'node:url';
 export const GATES = {
   spec: ['objective.md', 'research.md', 'spec.md'],
   design: ['design-brief.md', 'design.md', 'prototype-feedback.md'],
-  backlog: ['plan.md', 'backlog.md'],
   preview: ['verification.md'],
 };
 // Commands every app must provide, so that the checks can't be quietly left out.
 export const APP_COMMANDS = ['check', 'build', 'test:e2e', 'test:speed'];
 const APPROVALS = 'project/approvals.json';
 const TEMPLATES = ['objective', 'research', 'spec', 'design-brief', 'design', 'prototype-feedback',
-  'plan', 'backlog', 'progress', 'verification', 'release', 'lessons'];
+  'prototype-check', 'plan', 'backlog', 'progress', 'verification', 'release', 'lessons'];
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const read = (root, f) => {
@@ -29,14 +28,17 @@ const doc = (root, f) => read(root, `project/${f}`);
 export const finished = (root, f) => { const t = doc(root, f); return !!t && t.trim() !== '' && !t.includes('TODO:'); };
 
 const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-export function appFiles(root) {
-  if (!fs.existsSync(path.join(root, 'app'))) return [];
-  const out = git(root, ['ls-files', '-co', '--exclude-standard', '-z', '--', 'app']);
-  return [...new Set(out.split('\0'))].filter((f) => f && f !== 'app/.gitkeep' && fs.existsSync(path.join(root, f)) && fs.lstatSync(path.join(root, f)).isFile()).sort();
+function filesIn(root, dir) {
+  if (!fs.existsSync(path.join(root, dir))) return [];
+  const out = git(root, ['ls-files', '-co', '--exclude-standard', '-z', '--', dir]);
+  return [...new Set(out.split('\0'))].filter((f) => f && !f.endsWith('/.gitkeep') && fs.existsSync(path.join(root, f)) && fs.lstatSync(path.join(root, f)).isFile()).sort();
 }
-// Fingerprint of the app's code. It changes whenever any app file changes.
-export function appVersion(root) {
-  const files = appFiles(root);
+export const appFiles = (root) => filesIn(root, 'app');
+// Fingerprints of the app and the prototype. They change whenever any of their files change.
+export const appVersion = (root) => version(root, 'app');
+export const prototypeVersion = (root) => version(root, 'prototype');
+function version(root, dir) {
+  const files = filesIn(root, dir);
   if (!files.length) return null;
   return sha(files.map((f) => `${f}\0${sha(fs.readFileSync(path.join(root, f)))}`).join('\n')).slice(0, 12);
 }
@@ -67,13 +69,35 @@ const matchesApp = (root, f) => { const v = appVersion(root); return !!v && fiel
 const verified = (root) => finished(root, 'verification.md') && field(doc(root, 'verification.md'), 'Verdict') === 'PASS' && field(doc(root, 'verification.md'), 'Code quality') === 'PASS' && matchesApp(root, 'verification.md');
 const released = (root) => finished(root, 'release.md') && field(doc(root, 'release.md'), 'Result') === 'LIVE' && matchesApp(root, 'release.md');
 
+// The prototype may only be shown to the owner when this exact version has passed an independent check.
+export const prototypeChecked = (root) => {
+  const t = doc(root, 'prototype-check.md');
+  return finished(root, 'prototype-check.md') && field(t, 'Verdict') === 'PASS' && field(t, 'Prototype version') === prototypeVersion(root);
+};
+
+// Every requirement in the approved spec needs a PBI, and every PBI must come from a requirement.
+export function backlogProblems(root) {
+  const reqs = new Set([...(doc(root, 'spec.md') ?? '').matchAll(/^### (R\d+)\b/gm)].map((m) => m[1]));
+  const covered = new Set();
+  const problems = [];
+  for (const part of (doc(root, 'backlog.md') ?? '').split(/^(?=### PBI-\d+)/m).filter((x) => /^### PBI-\d+/.test(x))) {
+    const id = part.match(/^### (PBI-\d+)/)[1];
+    const found = field(part, 'Requirement').match(/R\d+/g) ?? [];
+    if (!found.some((r) => reqs.has(r))) problems.push(`${id} doesn't come from a requirement in the spec`);
+    found.forEach((r) => covered.add(r));
+  }
+  const missing = [...reqs].filter((r) => !covered.has(r));
+  if (missing.length) problems.push(`no PBI covers ${missing.join(', ')}`);
+  return problems;
+}
+
 const STEPS = [
   { stage: 'Objective', done: (r) => finished(r, 'objective.md') },
   { stage: 'Research', done: (r) => finished(r, 'research.md') },
   { stage: 'Spec', done: (r) => finished(r, 'spec.md'), gate: 'spec' },
-  { stage: 'Design', done: (r) => GATES.design.every((f) => finished(r, f)), gate: 'design' },
+  { stage: 'Design', done: (r) => GATES.design.every((f) => finished(r, f)) && prototypeChecked(r), gate: 'design' },
   { stage: 'Plan', done: (r) => finished(r, 'plan.md') },
-  { stage: 'Backlog', done: (r) => finished(r, 'backlog.md') && pbiIds(r).length > 0, gate: 'backlog' },
+  { stage: 'Backlog', done: (r) => finished(r, 'backlog.md') && pbiIds(r).length > 0 && !backlogProblems(r).length },
   { stage: 'Build', done: (r) => openPbis(r).length === 0 && !!appVersion(r) },
   { stage: 'Verify', done: verified },
   { stage: 'Preview', done: () => true, gate: 'preview' },
@@ -93,6 +117,8 @@ export function status(root) {
   if (!current) return { stage: 'Live', waiting: false, message: 'Released. Add new work with /pipeline-request.', rows };
   let message = `Work on the ${current.stage} stage.`;
   if (current.waiting) message = `${current.changed ? 'The approved content has changed. ' : ''}Waiting for the owner to type: approve ${current.gate}`;
+  else if (current.stage === 'Design' && prototypeVersion(root) && !prototypeChecked(root)) message = "The prototype hasn't passed an independent check. Don't show it to the owner yet.";
+  else if (current.stage === 'Backlog' && pbiIds(root).length) message = `Fix the backlog: ${backlogProblems(root).join('; ')}.`;
   else if (current.stage === 'Build') message = openPbis(root).length ? `Still to build: ${openPbis(root).join(', ')}` : 'Every PBI is ticked off, but there is no app code yet.';
   return { ...current, message, rows };
 }
@@ -108,7 +134,33 @@ export function approve(root, gate) {
   return `Approved: ${gate}. ${status(root).message}`;
 }
 
-export const mayBuild = (root) => ['spec', 'design', 'backlog'].filter((g) => gateState(root, g) !== 'approved');
+// Autopilot. While it's on, a turn can't end between approvals unless the agent says why it's stuck.
+const AUTO = ['Research', 'Design', 'Plan', 'Backlog', 'Build', 'Verify'];
+const local = (root, f) => path.join(root, '.pipeline', f);
+const snapshot = (root) => `${prototypeVersion(root)} ${appVersion(root)} ${status(root).stage}`;
+export function run(root) {
+  fs.mkdirSync(local(root, ''), { recursive: true });
+  fs.rmSync(local(root, 'blocked.json'), { force: true });
+  fs.writeFileSync(local(root, 'running'), '');
+  return render(root);
+}
+export const pause = (root) => fs.rmSync(local(root, 'running'), { force: true });
+export function blocked(root, reason) {
+  if (!reason) throw new Error('Say what is needed from the owner: blocked "<reason>"');
+  fs.mkdirSync(local(root, ''), { recursive: true });
+  fs.writeFileSync(local(root, 'blocked.json'), JSON.stringify({ reason, at: snapshot(root) }));
+  return `Paused. Tell the owner, in plain language: ${reason}`;
+}
+// Why the turn can't end yet, or null if it can.
+export function unfinished(root) {
+  const s = status(root);
+  if (fs.existsSync(local(root, 'blocked.json')) && JSON.parse(fs.readFileSync(local(root, 'blocked.json'), 'utf8')).at === snapshot(root)) return null;
+  if (s.stage === 'Design' && prototypeVersion(root) && !prototypeChecked(root)) return "The prototype has changed and hasn't passed an independent check. Have the reviewer subagent use it against every requirement in the spec, fix what it finds, and repeat until project/prototype-check.md records a PASS for this version.";
+  if (fs.existsSync(local(root, 'running')) && !s.waiting && AUTO.includes(s.stage)) return `Autopilot is on. ${s.message} Carry on with process/stages for ${s.stage}.`;
+  return null;
+}
+
+export const mayBuild = (root) => ['spec', 'design'].filter((g) => gateState(root, g) !== 'approved');
 
 export function missingCommands(root) {
   const t = read(root, 'app/package.json');
@@ -123,6 +175,7 @@ export function check(root, release = false) {
   const problems = mayBuild(root).map((g) => `The app has code, but the ${g} ${gateState(root, g) === 'changed' ? 'has changed since it was approved' : 'has not been approved'}.`);
   const missing = missingCommands(root);
   if (missing.length) problems.push(`app/package.json is missing these commands: ${missing.join(', ')}.`);
+  problems.push(...backlogProblems(root).map((p) => `Backlog: ${p}.`));
   if (release) {
     if (openPbis(root).length) problems.push(`Unfinished PBIs: ${openPbis(root).join(', ')}.`);
     if (!verified(root)) problems.push('This version of the app has not passed verification.');
@@ -154,12 +207,15 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   try {
     if (cmd === 'status') console.log(render(root));
     else if (cmd === 'start') console.log(start(root, args.join(' ')));
+    else if (cmd === 'run') console.log(run(root));
+    else if (cmd === 'blocked') console.log(blocked(root, args.join(' ')));
     else if (cmd === 'approve') console.log(approve(root, args[0]));
     else if (cmd === 'app-version') console.log(appVersion(root) ?? 'no app code yet');
+    else if (cmd === 'prototype-version') console.log(prototypeVersion(root) ?? 'no prototype yet');
     else if (cmd === 'check') {
       const problems = check(root, args.includes('--release'));
       if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
       console.log('Pipeline check passed.');
-    } else throw new Error('Commands: status, start <name>, approve <spec|design|backlog|preview>, app-version, check [--release]');
+    } else throw new Error('Commands: status, start <name>, run, blocked <reason>, approve <spec|design|preview>, app-version, prototype-version, check [--release]');
   } catch (e) { console.error(e.message); process.exit(1); }
 }
